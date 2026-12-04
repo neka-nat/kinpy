@@ -1,4 +1,4 @@
-from typing import Any, Iterator, List, Optional
+from typing import Any, Iterator, List, Optional, Tuple
 
 import numpy as np
 import transformations as tf
@@ -46,6 +46,7 @@ class Joint:
         offset: Optional[transform.Transform] = None,
         joint_type: str = "fixed",
         axis: Optional[List[float]] = None,
+        limits: Optional[Tuple[Optional[float], Optional[float]]] = None,
     ) -> None:
         self.name = name if name is not None else "none"
         self.offset = offset or transform.Transform()
@@ -54,10 +55,24 @@ class Joint:
             self.axis = np.array([0.0, 0.0, 1.0])
         else:
             self.axis = np.array(axis) if axis is not None else np.array([0.0, 0.0, 1.0])
+        self.limits = self._normalize_limits(limits) if self.joint_type != "fixed" else None
+
+    @staticmethod
+    def _normalize_limits(limits: Optional[Tuple[Optional[float], Optional[float]]]) -> Optional[Tuple[float, float]]:
+        """Convert (lower, upper) to floats, using -inf/inf for a missing bound and None for no limits."""
+        if limits is None:
+            return None
+        lower = -np.inf if limits[0] is None else float(limits[0])
+        upper = np.inf if limits[1] is None else float(limits[1])
+        if lower > upper:
+            raise ValueError("Invalid joint limits: lower bound %s is greater than upper bound %s." % (lower, upper))
+        if np.isinf(lower) and np.isinf(upper):
+            return None
+        return lower, upper
 
     def __repr__(self) -> str:
-        return "Joint(name='{0}', offset={1}, joint_type='{2}', axis={3})".format(
-            self.name, self.offset, self.joint_type, self.axis
+        return "Joint(name='{0}', offset={1}, joint_type='{2}', axis={3}, limits={4})".format(
+            self.name, self.offset, self.joint_type, self.axis, self.limits
         )
 
 

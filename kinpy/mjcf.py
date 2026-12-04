@@ -1,5 +1,7 @@
 import io
-from typing import Any, Dict, Optional, TextIO, Union
+from typing import Any, Dict, Optional, TextIO, Tuple, Union
+
+import numpy as np
 
 from . import chain, frame, mjcf_parser, transform
 
@@ -35,6 +37,51 @@ def body_to_link(body, base: Optional[transform.Transform] = None):
     return frame.Link(body.name, offset=base * transform.Transform(body.quat, body.pos))
 
 
+def _default_class(joint):
+    """Return the default class that applies to a joint: its own class, else the nearest childclass."""
+    dclass = joint.dclass
+    parent = joint.parent
+    while dclass is None and parent is not None:
+        dclass = getattr(parent, "childclass", None)
+        parent = parent.parent
+    if dclass is None or isinstance(dclass, str):
+        # No class, or the top-level class "main", which the parser does not resolve to an element.
+        return joint.root.default
+    return dclass
+
+
+def _joint_attribute(joint, name: str):
+    """Read a joint attribute, falling back to the <default> classes as MuJoCo does."""
+    value = getattr(joint, name)
+    if value is not None:
+        return value
+    dclass = _default_class(joint)
+    while dclass is not None and dclass.tag == "default":
+        value = getattr(dclass.joint, name)
+        if value is not None:
+            return value
+        dclass = dclass.parent
+    return None
+
+
+def joint_limits(joint) -> Optional[Tuple[float, float]]:
+    """Joint position limits of an MJCF joint, or None if it is not limited.
+
+    Follows MuJoCo: ``limited="auto"`` (the default with ``<compiler autolimits="true"/>``) means limited when
+    ``range`` is set, and hinge ranges are in degrees unless ``<compiler angle="radian"/>``.
+    """
+    limited = _joint_attribute(joint, "limited")
+    jnt_range = _joint_attribute(joint, "range")
+    if limited is None:
+        limited = "false" if joint.root.compiler.autolimits == "false" else "auto"
+    if limited == "false" or jnt_range is None:
+        return None
+    lower, upper = float(jnt_range[0]), float(jnt_range[1])
+    if joint.type == "hinge" and joint.root.compiler.angle != "radian":
+        lower, upper = np.deg2rad(lower), np.deg2rad(upper)
+    return lower, upper
+
+
 def joint_to_joint(joint, base: Optional[transform.Transform] = None):
     base = base or transform.Transform()
     return frame.Joint(
@@ -42,6 +89,7 @@ def joint_to_joint(joint, base: Optional[transform.Transform] = None):
         offset=base * transform.Transform(pos=joint.pos),
         joint_type=JOINT_TYPE_MAP[joint.type],
         axis=joint.axis,
+        limits=joint_limits(joint),
     )
 
 

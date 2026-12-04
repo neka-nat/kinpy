@@ -70,6 +70,16 @@ ret = chain.forward_kinematics(th, end_only=True)
 # chain.jacobian(th)
 ```
 
+Joint position limits are read from the model (URDF `<limit>`, SDF `<axis><limit>`, MJCF `range`/`limited`,
+with MJCF hinge ranges converted to radians when the model uses degrees).
+`inverse_kinematics` keeps its solution within them; pass `respect_limits=False` to solve without limits.
+
+```py
+print(chain.get_joint_limits())
+# [(-2.96705972839, 2.96705972839), (-2.09439510239, 2.09439510239), ...]
+ret = chain.inverse_kinematics(ret, respect_limits=False)
+```
+
 ## Visualization
 
 ### SO101

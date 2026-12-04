@@ -1,5 +1,5 @@
 import io
-from typing import List, TextIO, Union
+from typing import List, Optional, TextIO, Tuple, Union
 
 from . import chain, frame, transform
 from .urdf_parser_py import urdf
@@ -39,6 +39,13 @@ def _convert_visual(visual) -> frame.Visual:
         return frame.Visual(v_tf, g_type, g_param)
 
 
+def _convert_limits(joint) -> Optional[Tuple[float, float]]:
+    # Continuous joints have no position limits, even if a <limit> element is given for effort/velocity.
+    if joint.type not in ("revolute", "prismatic") or joint.limit is None:
+        return None
+    return joint.limit.lower, joint.limit.upper
+
+
 def _build_chain_recurse(root_frame, lmap, joints) -> List[frame.Frame]:
     children = []
     for j in joints:
@@ -49,6 +56,7 @@ def _build_chain_recurse(root_frame, lmap, joints) -> List[frame.Frame]:
                 offset=_convert_transform(j.origin),
                 joint_type=JOINT_TYPE_MAP[j.type],
                 axis=j.axis if j.axis is not None else DEFAULT_JOINT_AXIS,
+                limits=_convert_limits(j),
             )
             link = lmap[j.child]
             visuals = (

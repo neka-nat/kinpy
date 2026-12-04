@@ -1,5 +1,7 @@
 import unittest
 
+import numpy as np
+
 import kinpy as kp
 
 
@@ -20,8 +22,65 @@ SIMPLE_MJCF = b"""
 </mujoco>
 """
 
+ORIENTED_MJCF = """
+<mujoco model="oriented">
+  {compiler}
+  <worldbody>
+    <body name="base" pos="0 0 1">
+      <body name="link1" pos="1 0 0" {orientation}>
+        <geom name="link1_box" type="box" size="0.1 0.2 0.3" {orientation}/>
+        <joint name="j1" type="hinge" axis="0 0 1"/>
+        <body name="link2" pos="1 0 0"/>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+
+
+def _oriented_link2_position(orientation, compiler=""):
+    mjcf_chain = kp.build_chain_from_mjcf(ORIENTED_MJCF.format(orientation=orientation, compiler=compiler))
+    return mjcf_chain.forward_kinematics([0.0])["link2"].pos
+
 
 class TestMjcf(unittest.TestCase):
+    def test_body_orientation_attributes(self):
+        # A quarter turn about z, written in each way MJCF allows.
+        orientations = [
+            'quat="0.7071067811865476 0 0 0.7071067811865476"',
+            'euler="0 0 90"',
+            'axisangle="0 0 2 90"',
+            'xyaxes="0 2 0 -3 0 0"',
+        ]
+        for orientation in orientations:
+            with self.subTest(orientation=orientation):
+                np.testing.assert_allclose(_oriented_link2_position(orientation), [1.0, 1.0, 1.0], atol=1e-12)
+
+        # zaxis is the minimal rotation taking (0, 0, 1) to the given axis.
+        np.testing.assert_allclose(_oriented_link2_position('zaxis="2 0 0"'), [1.0, 0.0, 0.0], atol=1e-12)
+        np.testing.assert_allclose(_oriented_link2_position('zaxis="0 0 -1"'), [2.0, 0.0, 1.0], atol=1e-12)
+
+    def test_body_orientation_follows_compiler_settings(self):
+        radian = '<compiler angle="radian"/>'
+        np.testing.assert_allclose(
+            _oriented_link2_position('euler="0 0 1.5707963267948966"', radian), [1.0, 1.0, 1.0], atol=1e-12
+        )
+        np.testing.assert_allclose(
+            _oriented_link2_position('axisangle="0 0 1 1.5707963267948966"', radian), [1.0, 1.0, 1.0], atol=1e-12
+        )
+        # Lower case axes rotate with the frame, upper case axes are fixed.
+        np.testing.assert_allclose(_oriented_link2_position('euler="90 0 90"'), [1.0, 0.0, 2.0], atol=1e-12)
+        np.testing.assert_allclose(
+            _oriented_link2_position('euler="90 0 90"', '<compiler eulerseq="XYZ"/>'), [1.0, 1.0, 1.0], atol=1e-12
+        )
+
+    def test_geom_orientation_attributes(self):
+        mjcf_chain = kp.build_chain_from_mjcf(ORIENTED_MJCF.format(orientation='euler="0 0 90"', compiler=""))
+        visual = mjcf_chain.visuals_map()["link1_child"][0]
+        np.testing.assert_allclose(
+            np.abs(visual.offset.rot), [0.7071067811865476, 0.0, 0.0, 0.7071067811865476], atol=1e-12
+        )
+
     def test_primitive_geoms_are_converted_to_visuals(self):
         mjcf_chain = kp.build_chain_from_mjcf(SIMPLE_MJCF)
         visuals_map = mjcf_chain.visuals_map()

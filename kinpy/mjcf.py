@@ -3,12 +3,71 @@ from typing import Any, Dict, Optional, TextIO, Tuple, Union
 
 import numpy as np
 
+import numpy as np
+import transformations as tf
+
 from . import chain, frame, mjcf_parser, transform
 
 JOINT_TYPE_MAP: Dict[str, str] = {"hinge": "revolute", "slide": "prismatic"}
+_EULER_AXES: Dict[str, np.ndarray] = {
+    "x": np.array([1.0, 0.0, 0.0]),
+    "y": np.array([0.0, 1.0, 0.0]),
+    "z": np.array([0.0, 0.0, 1.0]),
+}
 
 
-def geoms_to_visuals(geom, base: Optional[transform.Transform] = None):
+def orientation_to_quat(element, compiler=None) -> Optional[np.ndarray]:
+    """Scalar-first quaternion of an MJCF element with a frame orientation.
+
+    MJCF gives the orientation with one of ``quat``, ``axisangle``, ``euler``,
+    ``xyaxes`` or ``zaxis``. Angles are in degrees unless the compiler says
+    ``angle="radian"``, and Euler angles follow the compiler's ``eulerseq``.
+    Returns None when no orientation is given.
+    """
+    quat = getattr(element, "quat", None)
+    if quat is not None:
+        return np.array(quat, dtype=float)
+    in_radian = getattr(compiler, "angle", None) == "radian"
+
+    def to_radian(angle):
+        return angle if in_radian else np.deg2rad(angle)
+
+    axisangle = getattr(element, "axisangle", None)
+    if axisangle is not None:
+        return tf.quaternion_about_axis(to_radian(axisangle[3]), axisangle[:3])
+    euler = getattr(element, "euler", None)
+    if euler is not None:
+        eulerseq = getattr(compiler, "eulerseq", None) or "xyz"
+        quat = np.array([1.0, 0.0, 0.0, 0.0])
+        for angle, axis in zip(euler, eulerseq):
+            rot = tf.quaternion_about_axis(to_radian(angle), _EULER_AXES[axis.lower()])
+            # Lower case axes rotate with the frame, upper case axes are fixed.
+            quat = tf.quaternion_multiply(quat, rot) if axis.islower() else tf.quaternion_multiply(rot, quat)
+        return quat
+    xyaxes = getattr(element, "xyaxes", None)
+    if xyaxes is not None:
+        x = np.array(xyaxes[:3], dtype=float)
+        x /= np.linalg.norm(x)
+        y = np.array(xyaxes[3:], dtype=float)
+        y -= x * np.dot(x, y)
+        y /= np.linalg.norm(y)
+        mat = np.identity(4)
+        mat[:3, :3] = np.column_stack((x, y, np.cross(x, y)))
+        return tf.quaternion_from_matrix(mat)
+    zaxis = getattr(element, "zaxis", None)
+    if zaxis is not None:
+        z = np.array(zaxis, dtype=float)
+        z /= np.linalg.norm(z)
+        # Minimal rotation that maps (0, 0, 1) to the given axis.
+        axis = np.cross([0.0, 0.0, 1.0], z)
+        sin_angle = np.linalg.norm(axis)
+        if sin_angle < 1e-10:
+            axis = np.array([1.0, 0.0, 0.0])
+        return tf.quaternion_about_axis(np.arctan2(sin_angle, z[2]), axis)
+    return None
+
+
+def geoms_to_visuals(geom, base: Optional[transform.Transform] = None, compiler=None):
     base = base or transform.Transform()
     visuals = []
     for g in geom:
@@ -27,14 +86,18 @@ def geoms_to_visuals(geom, base: Optional[transform.Transform] = None):
         else:
             raise ValueError("Invalid geometry type %s." % g.type)
         visuals.append(
-            frame.Visual(offset=base * transform.Transform(g.quat, g.pos), geom_type=g.type, geom_param=param)
+            frame.Visual(
+                offset=base * transform.Transform(orientation_to_quat(g, compiler), g.pos),
+                geom_type=g.type,
+                geom_param=param,
+            )
         )
     return visuals
 
 
-def body_to_link(body, base: Optional[transform.Transform] = None):
+def body_to_link(body, base: Optional[transform.Transform] = None, compiler=None):
     base = base or transform.Transform()
-    return frame.Link(body.name, offset=base * transform.Transform(body.quat, body.pos))
+    return frame.Link(body.name, offset=base * transform.Transform(orientation_to_quat(body, compiler), body.pos))
 
 
 def _default_class(joint):
@@ -122,20 +185,20 @@ def add_composite_joint(root_frame, joints, base: Optional[transform.Transform] 
         return root_frame, root_frame.joint.offset
 
 
-def _build_chain_recurse(root_frame, root_body):
+def _build_chain_recurse(root_frame, root_body, compiler=None):
     base = root_frame.link.offset
     cur_frame, cur_base = add_composite_joint(root_frame, root_body.joint, base)
     jbase = cur_base.inverse() * base
     if len(root_body.joint) > 0:
-        cur_frame.link.visuals = geoms_to_visuals(root_body.geom, jbase)
+        cur_frame.link.visuals = geoms_to_visuals(root_body.geom, jbase, compiler)
     else:
-        cur_frame.link.visuals = geoms_to_visuals(root_body.geom)
+        cur_frame.link.visuals = geoms_to_visuals(root_body.geom, compiler=compiler)
     for b in root_body.body:
         cur_frame.children = cur_frame.children + [frame.Frame()]
         next_frame = cur_frame.children[-1]
         next_frame.name = b.name + "_frame"
-        next_frame.link = body_to_link(b, jbase)
-        _build_chain_recurse(next_frame, b)
+        next_frame.link = body_to_link(b, jbase, compiler)
+        _build_chain_recurse(next_frame, b, compiler)
 
 
 def build_chain_from_mjcf(data: Union[str, TextIO], model_dir: str = "") -> chain.Chain:
@@ -156,8 +219,11 @@ def build_chain_from_mjcf(data: Union[str, TextIO], model_dir: str = "") -> chai
         data = data.read()
     model = mjcf_parser.from_xml_string(data, model_dir=model_dir)
     root_body = model.worldbody.body[0]
-    root_frame = frame.Frame(root_body.name + "_frame", link=body_to_link(root_body), joint=frame.Joint())
-    _build_chain_recurse(root_frame, root_body)
+    compiler = model.compiler
+    root_frame = frame.Frame(
+        root_body.name + "_frame", link=body_to_link(root_body, compiler=compiler), joint=frame.Joint()
+    )
+    _build_chain_recurse(root_frame, root_body, compiler)
     return chain.Chain(root_frame)
 
 

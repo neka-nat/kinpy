@@ -32,6 +32,7 @@ def inverse_kinematics(
         Joint positions.
     """
     ndim = len(serial_chain.get_joint_parameter_names())
+    x0: np.ndarray
     if initial_state is None:
         x0 = np.zeros(ndim)
     else:

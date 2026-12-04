@@ -67,16 +67,22 @@ def _joint_attribute(joint, name: str):
 def joint_limits(joint) -> Optional[Tuple[float, float]]:
     """Joint position limits of an MJCF joint, or None if it is not limited.
 
-    Follows MuJoCo: ``limited="auto"`` (the default with ``<compiler autolimits="true"/>``) means limited when
-    ``range`` is set, and hinge ranges are in degrees unless ``<compiler angle="radian"/>``.
+    ``limited="auto"`` infers limits from a nonzero range when compiler autolimits is enabled.
+    Hinge ranges are in degrees unless ``<compiler angle="radian"/>``.
     """
-    limited = _joint_attribute(joint, "limited")
+    limited = _joint_attribute(joint, "limited") or "auto"
     jnt_range = _joint_attribute(joint, "range")
-    if limited is None:
-        limited = "false" if joint.root.compiler.autolimits == "false" else "auto"
-    if limited == "false" or jnt_range is None:
+    if limited == "false":
         return None
-    lower, upper = float(jnt_range[0]), float(jnt_range[1])
+    lower, upper = (0.0, 0.0) if jnt_range is None else (float(jnt_range[0]), float(jnt_range[1]))
+    if limited == "auto":
+        # MuJoCo's default range (0, 0), including an explicit one, does not enable limits.
+        if lower == 0.0 and upper == 0.0:
+            return None
+        if joint.root.compiler.autolimits == "false":
+            raise ValueError("MJCF joint with a range requires explicit limited=true/false when autolimits=false.")
+    if not np.isfinite([lower, upper]).all() or lower >= upper:
+        raise ValueError("Invalid MJCF joint range: expected finite lower < upper for a limited joint.")
     if joint.type == "hinge" and joint.root.compiler.angle != "radian":
         lower, upper = np.deg2rad(lower), np.deg2rad(upper)
     return lower, upper

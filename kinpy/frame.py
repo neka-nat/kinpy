@@ -64,9 +64,11 @@ class Joint:
             return None
         lower = -np.inf if limits[0] is None else float(limits[0])
         upper = np.inf if limits[1] is None else float(limits[1])
+        if np.isnan(lower) or np.isnan(upper) or lower == np.inf or upper == -np.inf:
+            raise ValueError("Invalid joint limits: bounds must define a nonempty interval of finite joint positions.")
         if lower > upper:
             raise ValueError("Invalid joint limits: lower bound %s is greater than upper bound %s." % (lower, upper))
-        if np.isinf(lower) and np.isinf(upper):
+        if lower == -np.inf and upper == np.inf:
             return None
         return lower, upper
 

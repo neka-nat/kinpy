@@ -238,7 +238,7 @@
             <attribute name="pos" type="array" array_type="float" array_size="3"/>
             <attribute name="axis" type="array" array_type="float" array_size="3"/>
             <attribute name="springdamper" type="array" array_type="float" array_size="2"/>
-            <attribute name="limited" type="keyword" valid_values="false true"/>
+            <attribute name="limited" type="keyword" valid_values="false true auto"/>
             <attribute name="solreflimit" type="array" array_type="float" array_size="2"/>
             <attribute name="solimplimit" type="array" array_type="float" array_size="5"/>
             <attribute name="solreffriction" type="array" array_type="float" array_size="2"/>
@@ -497,7 +497,7 @@
                 <attribute name="pos" type="array" array_type="float" array_size="3"/>
                 <attribute name="axis" type="array" array_type="float" array_size="3"/>
                 <attribute name="springdamper" type="array" array_type="float" array_size="2"/>
-                <attribute name="limited" type="keyword" valid_values="false true"/>
+                <attribute name="limited" type="keyword" valid_values="false true auto"/>
                 <attribute name="solreflimit" type="array" array_type="float" array_size="2"/>
                 <attribute name="solimplimit" type="array" array_type="float" array_size="5"/>
                 <attribute name="solreffriction" type="array" array_type="float" array_size="2"/>
@@ -935,7 +935,7 @@
                 <attribute name="stiffness" type="float"/>
                 <attribute name="damping" type="float"/>
                 <attribute name="armature" type="float"/>
-                <attribute name="limited" type="keyword" valid_values="false true"/>
+                <attribute name="limited" type="keyword" valid_values="false true auto"/>
                 <attribute name="range" type="array" array_type="float" array_size="2"/>
                 <attribute name="margin" type="float"/>
                 <attribute name="solreflimit" type="array" array_type="float" array_size="2"/>
@@ -1046,7 +1046,7 @@
                 <attribute name="pos" type="array" array_type="float" array_size="3"/>
                 <attribute name="axis" type="array" array_type="float" array_size="3"/>
                 <attribute name="springdamper" type="array" array_type="float" array_size="2"/>
-                <attribute name="limited" type="keyword" valid_values="false true"/>
+                <attribute name="limited" type="keyword" valid_values="false true auto"/>
                 <attribute name="solreflimit" type="array" array_type="float" array_size="2"/>
                 <attribute name="solimplimit" type="array" array_type="float" array_size="5"/>
                 <attribute name="solreffriction" type="array" array_type="float" array_size="2"/>
@@ -1178,7 +1178,7 @@
                     <attribute name="stiffness" type="float"/>
                     <attribute name="damping" type="float"/>
                     <attribute name="armature" type="float"/>
-                    <attribute name="limited" type="keyword" valid_values="false true"/>
+                    <attribute name="limited" type="keyword" valid_values="false true auto"/>
                     <attribute name="range" type="array" array_type="float" array_size="2"/>
                     <attribute name="margin" type="float"/>
                     <attribute name="solreflimit" type="array" array_type="float" array_size="2"/>

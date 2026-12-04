@@ -2,8 +2,6 @@ import io
 from typing import Any, Dict, Optional, TextIO, Tuple, Union
 
 import numpy as np
-
-import numpy as np
 import transformations as tf
 
 from . import chain, frame, mjcf_parser, transform
@@ -130,7 +128,7 @@ def _joint_attribute(joint, name: str):
 def joint_limits(joint) -> Optional[Tuple[float, float]]:
     """Joint position limits of an MJCF joint, or None if it is not limited.
 
-    ``limited="auto"`` infers limits from a nonzero range when compiler autolimits is enabled.
+    ``limited="auto"`` infers limits from unequal range endpoints when compiler autolimits is enabled.
     Hinge ranges are in degrees unless ``<compiler angle="radian"/>``.
     """
     limited = _joint_attribute(joint, "limited") or "auto"
@@ -139,11 +137,11 @@ def joint_limits(joint) -> Optional[Tuple[float, float]]:
         return None
     lower, upper = (0.0, 0.0) if jnt_range is None else (float(jnt_range[0]), float(jnt_range[1]))
     if limited == "auto":
-        # MuJoCo's default range (0, 0), including an explicit one, does not enable limits.
-        if lower == 0.0 and upper == 0.0:
-            return None
-        if joint.root.compiler.autolimits == "false":
+        if joint.root.compiler.autolimits == "false" and (lower != 0.0 or upper != 0.0):
             raise ValueError("MJCF joint with a range requires explicit limited=true/false when autolimits=false.")
+        # Equal endpoints (including the default range (0, 0)) do not enable automatic limits.
+        if np.isfinite(lower) and lower == upper:
+            return None
     if not np.isfinite([lower, upper]).all() or lower >= upper:
         raise ValueError("Invalid MJCF joint range: expected finite lower < upper for a limited joint.")
     if joint.type == "hinge" and joint.root.compiler.angle != "radian":

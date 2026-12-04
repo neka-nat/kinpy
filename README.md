@@ -73,7 +73,7 @@ ret = chain.forward_kinematics(th, end_only=True)
 Joint position limits are read from the model (URDF `<limit>`, SDF `<axis><limit>`, MJCF `range`/`limited`,
 with MJCF hinge ranges converted to radians when the model uses degrees).
 `inverse_kinematics` keeps its solution within them; pass `respect_limits=False` to solve without limits.
-For MJCF, `limited="auto"` infers limits from a nonzero range. With `autolimits="false"`, such a range
+For MJCF, `limited="auto"` infers limits when range endpoints differ. With `autolimits="false"`, a nonzero range
 requires an explicit `limited="true"` or `limited="false"`; inconsistent or invalid limits raise `ValueError`.
 IK returns a numerical best fit, so check the resulting forward pose when the target may be unreachable.
 

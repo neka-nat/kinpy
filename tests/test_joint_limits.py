@@ -46,7 +46,7 @@ SDF_INERTIAL = """
       </inertial>
 """
 
-LIMITED_SDF = f"""
+LIMITED_SDF = """
 <sdf version="1.6">
   <model name="limit_test">
     <link name="base">{SDF_INERTIAL}</link>
@@ -70,7 +70,9 @@ LIMITED_SDF = f"""
     </joint>
   </model>
 </sdf>
-"""
+""".format(
+    SDF_INERTIAL=SDF_INERTIAL
+)
 
 LIMITED_MJCF = """
 <mujoco model="limit_test">
@@ -108,9 +110,11 @@ LIMITED_MJCF = """
 
 
 def _single_mjcf_joint(attributes, compiler="", defaults=""):
-    return f"""<mujoco><compiler angle="radian" {compiler}/>{defaults}<worldbody>
+    return """<mujoco><compiler angle="radian" {compiler}/>{defaults}<worldbody>
     <body name="base"><body name="tip"><joint name="j" type="hinge" {attributes}/>
-    <geom type="sphere" size="0.1"/></body></body></worldbody></mujoco>"""
+    <geom type="sphere" size="0.1"/></body></body></worldbody></mujoco>""".format(
+        compiler=compiler, defaults=defaults, attributes=attributes
+    )
 
 
 class TestJointLimits(unittest.TestCase):
@@ -166,7 +170,10 @@ class TestJointLimits(unittest.TestCase):
         cases = [
             ('limited="auto" range="-1 2"', ""),
             ("", '<default><joint limited="auto" range="-1 2"/></default>'),
-            ('class="nested"', '<default><default class="nested"><joint limited="auto" range="-1 2"/></default></default>'),
+            (
+                'class="nested"',
+                '<default><default class="nested"><joint limited="auto" range="-1 2"/></default></default>',
+            ),
         ]
         for attributes, defaults in cases:
             with self.subTest(attributes=attributes, defaults=defaults):
@@ -174,6 +181,8 @@ class TestJointLimits(unittest.TestCase):
                 self.assertEqual(chain.get_joint_limits(), [(-1.0, 2.0)])
         with self.assertRaisesRegex(ValueError, "autolimits=false"):
             kp.build_chain_from_mjcf(_single_mjcf_joint('limited="auto" range="-1 2"', 'autolimits="false"'))
+        with self.assertRaisesRegex(ValueError, "autolimits=false"):
+            kp.build_chain_from_mjcf(_single_mjcf_joint('range="1 1"', 'autolimits="false"'))
 
     def test_mjcf_auto_default_range_is_unlimited(self):
         for compiler in ("", 'autolimits="false"'):
@@ -181,10 +190,18 @@ class TestJointLimits(unittest.TestCase):
                 with self.subTest(compiler=compiler, attributes=attributes):
                     chain = kp.build_chain_from_mjcf(_single_mjcf_joint(attributes, compiler))
                     self.assertEqual(chain.get_joint_limits(), [(-np.inf, np.inf)])
+        chain = kp.build_chain_from_mjcf(_single_mjcf_joint('range="1 1"'))
+        self.assertEqual(chain.get_joint_limits(), [(-np.inf, np.inf)])
 
     def test_mjcf_limited_joint_requires_valid_range(self):
-        for attributes in ('limited="true"', 'limited="true" range="0 0"', 'range="1 1"',
-                           'range="2 -1"', 'range="nan 1"', 'range="-1 inf"'):
+        for attributes in (
+            'limited="true"',
+            'limited="true" range="0 0"',
+            'limited="true" range="1 1"',
+            'range="2 -1"',
+            'range="nan 1"',
+            'range="-1 inf"',
+        ):
             with self.subTest(attributes=attributes), self.assertRaises(ValueError):
                 kp.build_chain_from_mjcf(_single_mjcf_joint(attributes))
 
@@ -198,15 +215,26 @@ class TestJointLimits(unittest.TestCase):
         np.testing.assert_allclose((-1.69, 1.69), limits[2])
 
     def test_invalid_limits(self):
-        for bounds in ((1.0, -1.0), (np.nan, 1.0), (0.0, np.nan),
-                       (np.inf, np.inf), (-np.inf, -np.inf), (np.inf, 1.0), (0.0, -np.inf)):
+        for bounds in (
+            (1.0, -1.0),
+            (np.nan, 1.0),
+            (0.0, np.nan),
+            (np.inf, np.inf),
+            (-np.inf, -np.inf),
+            (np.inf, 1.0),
+            (0.0, -np.inf),
+        ):
             with self.subTest(bounds=bounds), self.assertRaises(ValueError):
                 kp.frame.Joint("j", joint_type="revolute", limits=bounds)
 
     def test_one_sided_and_locked_joint_limits(self):
-        for bounds, expected in (((None, None), None), ((-np.inf, np.inf), None),
-                                 ((None, 1.0), (-np.inf, 1.0)), ((0.0, None), (0.0, np.inf)),
-                                 ((0.2, 0.2), (0.2, 0.2))):
+        for bounds, expected in (
+            ((None, None), None),
+            ((-np.inf, np.inf), None),
+            ((None, 1.0), (-np.inf, 1.0)),
+            ((0.0, None), (0.0, np.inf)),
+            ((0.2, 0.2), (0.2, 0.2)),
+        ):
             with self.subTest(bounds=bounds):
                 joint = kp.frame.Joint("j", joint_type="revolute", limits=bounds)
                 self.assertEqual(joint.limits, expected)
@@ -249,10 +277,10 @@ class TestInverseKinematicsLimits(unittest.TestCase):
         self.assertLess(np.max(np.abs(chain.forward_kinematics(th).matrix() - target.matrix())), 1e-4)
 
     def test_unreachable_target_still_respects_limits(self):
-        xml = '''<robot name="slide"><link name="base"/><link name="tip"/>
+        xml = """<robot name="slide"><link name="base"/><link name="tip"/>
         <joint name="slide" type="prismatic"><parent link="base"/><child link="tip"/>
         <axis xyz="1 0 0"/><limit lower="-0.2" upper="0.3" effort="1" velocity="1"/>
-        </joint></robot>'''
+        </joint></robot>"""
         chain = kp.build_serial_chain_from_urdf(xml, "tip")
         th = chain.inverse_kinematics(chain.forward_kinematics([0.7]))
         np.testing.assert_allclose(th, [0.3], atol=1e-8)

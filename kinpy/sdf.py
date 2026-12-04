@@ -1,5 +1,5 @@
 import io
-from typing import List, TextIO, Union
+from typing import List, Optional, TextIO, Tuple, Union
 
 import numpy as np
 
@@ -7,6 +7,8 @@ from . import chain, frame, transform
 from .urdf_parser_py.sdf import SDF, Box, Cylinder, Mesh, Sphere
 
 JOINT_TYPE_MAP = {"revolute": "revolute", "prismatic": "prismatic", "fixed": "fixed"}
+# SDFormat uses +/-1e16 (its default) to mean "no limit".
+SDF_UNLIMITED = 1e16
 
 
 def _convert_transform(pose: np.ndarray) -> transform.Transform:
@@ -40,6 +42,17 @@ def _convert_visuals(visuals: List) -> List:
     return vlist
 
 
+def _convert_limits(joint) -> Optional[Tuple[Optional[float], Optional[float]]]:
+    if joint.type not in ("revolute", "prismatic") or joint.axis is None or joint.axis.limit is None:
+        return None
+    lower, upper = joint.axis.limit.lower, joint.axis.limit.upper
+    if lower is not None and lower <= -SDF_UNLIMITED:
+        lower = None
+    if upper is not None and upper >= SDF_UNLIMITED:
+        upper = None
+    return lower, upper
+
+
 def _build_chain_recurse(root_frame, lmap, joints) -> List:
     children = []
     for j in joints:
@@ -50,7 +63,11 @@ def _build_chain_recurse(root_frame, lmap, joints) -> List:
             t_p = _convert_transform(link_p.pose)
             t_c = _convert_transform(link_c.pose)
             child_frame.joint = frame.Joint(
-                j.name, offset=t_p.inverse() * t_c, joint_type=JOINT_TYPE_MAP[j.type], axis=j.axis.xyz
+                j.name,
+                offset=t_p.inverse() * t_c,
+                joint_type=JOINT_TYPE_MAP[j.type],
+                axis=j.axis.xyz,
+                limits=_convert_limits(j),
             )
             child_frame.link = frame.Link(
                 link_c.name, offset=transform.Transform(), visuals=_convert_visuals(link_c.visuals)

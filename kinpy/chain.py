@@ -1,6 +1,6 @@
 import copy
 from functools import cached_property
-from typing import Dict, Iterator, List, Optional, Union
+from typing import Dict, Iterator, List, Optional, Tuple, Union
 
 import numpy as np
 
@@ -105,6 +105,21 @@ class Chain:
         assert self._root is not None, "Root frame is None"
         names = self._get_joint_parameter_names(self._root, exclude_fixed)
         return list(sorted(set(names), key=names.index))
+
+    def get_joint_limits(self) -> List[Tuple[float, float]]:
+        """Get joint position limits.
+
+        Returns
+        -------
+        List[Tuple[float, float]]
+            ``(lower, upper)`` for each joint, in the order of ``get_joint_parameter_names()``.
+            Unlimited joints (e.g. URDF continuous joints) are ``(-inf, inf)``.
+        """
+        limits: Dict[str, Tuple[float, float]] = {}
+        for f in self:
+            if f.joint.joint_type != "fixed" and f.joint.name not in limits:
+                limits[f.joint.name] = f.joint.limits if f.joint.limits is not None else (-np.inf, np.inf)
+        return [limits[name] for name in self.get_joint_parameter_names()]
 
     def add_frame(self, frame: frame.Frame, parent_name: str) -> None:
         parent_frame = self.find_frame(parent_name)
@@ -240,5 +255,7 @@ class SerialChain(Chain):
                 jacobians[serial_frame.link.name] = jac
             return jacobians
 
-    def inverse_kinematics(self, pose: transform.Transform, initial_state: Optional[np.ndarray] = None) -> np.ndarray:
-        return ik.inverse_kinematics(self, pose, initial_state)
+    def inverse_kinematics(
+        self, pose: transform.Transform, initial_state: Optional[np.ndarray] = None, respect_limits: bool = True
+    ) -> np.ndarray:
+        return ik.inverse_kinematics(self, pose, initial_state, respect_limits=respect_limits)

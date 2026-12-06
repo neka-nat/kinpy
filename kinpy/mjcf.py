@@ -177,7 +177,11 @@ def add_composite_joint(root_frame, joints, base: Optional[transform.Transform] 
                 joint=joint_to_joint(joints[0], base),
             )
         ]
-        ret, offset = add_composite_joint(root_frame.children[-1], joints[1:])
+        # The joint frame sits at the joint's anchor (pos), but the anchor of the next joint is given in the
+        # body frame like this one: step back to the body frame before placing it.
+        anchor = joints[0].pos
+        back = None if anchor is None else transform.Transform(pos=-np.array(anchor, dtype=float))
+        ret, offset = add_composite_joint(root_frame.children[-1], joints[1:], back)
         return ret, root_frame.joint.offset * offset
     else:
         return root_frame, root_frame.joint.offset

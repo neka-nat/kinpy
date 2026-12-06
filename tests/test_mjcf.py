@@ -1,6 +1,7 @@
 import unittest
 
 import numpy as np
+import transformations as tf
 
 import kinpy as kp
 
@@ -43,6 +44,20 @@ def _oriented_link2_position(orientation, compiler=""):
     return mjcf_chain.forward_kinematics([0.0])["link2"].pos
 
 
+# Several joints in one body, each with its own anchor (pos), as in the hips and ankles of humanoid models.
+ANCHORED_JOINTS_MJCF = """
+<mujoco model="anchored_joints">
+  <compiler angle="radian"/>
+  <worldbody>
+    <body name="base" pos="0.1 0.2 0.3">
+      {joints}
+      <body name="tip" pos="0.5 0 0"/>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+
+
 class TestMjcf(unittest.TestCase):
     def test_body_orientation_attributes(self):
         # A quarter turn about z, written in each way MJCF allows.
@@ -73,6 +88,38 @@ class TestMjcf(unittest.TestCase):
         np.testing.assert_allclose(
             _oriented_link2_position('euler="90 0 90"', '<compiler eulerseq="XYZ"/>'), [1.0, 1.0, 1.0], atol=1e-12
         )
+
+    def test_joints_of_a_body_rotate_about_their_own_anchors(self):
+        data = ANCHORED_JOINTS_MJCF.format(
+            joints="""
+      <joint name="j1" type="hinge" axis="1 0 0" pos="0 0 0.2"/>
+      <joint name="j2" type="hinge" axis="0 1 0" pos="0.1 0 0"/>
+      <joint name="j3" type="slide" axis="0 0 1" pos="0 0.3 0"/>"""
+        )
+        ret = kp.build_chain_from_mjcf(data).forward_kinematics({"j1": 0.5, "j2": -0.8, "j3": 0.15})
+        # Pose of the tip body computed by MuJoCo for the same model and joint values.
+        np.testing.assert_allclose(ret["tip"].pos, [0.371079270104, 0.108214727214, 0.668011814869], atol=1e-9)
+        np.testing.assert_allclose(
+            ret["tip"].rot, [0.892427438243, 0.227874136631, -0.377312269105, -0.096343639693], atol=1e-9
+        )
+
+    def test_joints_sharing_an_anchor_rotate_about_the_same_point(self):
+        data = ANCHORED_JOINTS_MJCF.format(
+            joints="""
+      <joint name="j1" type="hinge" axis="1 0 0" pos="0 0 0.2"/>
+      <joint name="j2" type="hinge" axis="0 1 0" pos="0 0 0.2"/>"""
+        )
+        ret = kp.build_chain_from_mjcf(data).forward_kinematics({"j1": 0.5, "j2": -0.8})
+        anchor = np.array([0.0, 0.0, 0.2])
+        rot = kp.transform.Transform(
+            tf.quaternion_multiply(
+                tf.quaternion_about_axis(0.5, [1.0, 0.0, 0.0]),
+                tf.quaternion_about_axis(-0.8, [0.0, 1.0, 0.0]),
+            )
+        )
+        tip_from_anchor = kp.transform.Transform(pos=[0.5, 0.0, 0.0] - anchor)
+        expected = np.array([0.1, 0.2, 0.3]) + anchor + (rot * tip_from_anchor).pos
+        np.testing.assert_allclose(ret["tip"].pos, expected, atol=1e-12)
 
     def test_geom_orientation_attributes(self):
         mjcf_chain = kp.build_chain_from_mjcf(ORIENTED_MJCF.format(orientation='euler="0 0 90"', compiler=""))

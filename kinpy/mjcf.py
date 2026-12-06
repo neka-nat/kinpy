@@ -24,7 +24,12 @@ def orientation_to_quat(element, compiler=None) -> Optional[np.ndarray]:
     """
     quat = getattr(element, "quat", None)
     if quat is not None:
-        return np.array(quat, dtype=float)
+        # MuJoCo normalizes the quaternion; "1 1 0 0" is a common way to write a quarter turn.
+        quat = np.array(quat, dtype=float)
+        norm = np.linalg.norm(quat)
+        if norm < 1e-14:
+            raise ValueError("MJCF quat must not be zero.")
+        return quat / norm
     in_radian = getattr(compiler, "angle", None) == "radian"
 
     def to_radian(angle):
@@ -144,9 +149,30 @@ def joint_limits(joint) -> Optional[Tuple[float, float]]:
             return None
     if not np.isfinite([lower, upper]).all() or lower >= upper:
         raise ValueError("Invalid MJCF joint range: expected finite lower < upper for a limited joint.")
-    if joint.type == "hinge" and joint.root.compiler.angle != "radian":
+    if _joint_type(joint) == "hinge" and joint.root.compiler.angle != "radian":
         lower, upper = np.deg2rad(lower), np.deg2rad(upper)
     return lower, upper
+
+
+def _joint_type(joint) -> str:
+    """Type of an MJCF joint: its own, else the one of its default class, else MuJoCo's default, a hinge."""
+    return _joint_attribute(joint, "type") or "hinge"
+
+
+def _joint_axis(joint) -> np.ndarray:
+    """Unit axis of an MJCF joint.
+
+    The axis falls back to the default class and then to MuJoCo's default (0, 0, 1). MuJoCo only uses its
+    direction and normalizes it, so that a slide joint moves by its joint value whatever the length given.
+    """
+    axis = _joint_attribute(joint, "axis")
+    if axis is None:
+        return np.array([0.0, 0.0, 1.0])
+    axis = np.array(axis, dtype=float)
+    norm = np.linalg.norm(axis)
+    if norm < 1e-14:
+        raise ValueError("MJCF joint axis must not be zero.")
+    return axis / norm
 
 
 def joint_to_joint(joint, base: Optional[transform.Transform] = None):
@@ -154,8 +180,8 @@ def joint_to_joint(joint, base: Optional[transform.Transform] = None):
     return frame.Joint(
         joint.name,
         offset=base * transform.Transform(pos=joint.pos),
-        joint_type=JOINT_TYPE_MAP[joint.type],
-        axis=joint.axis,
+        joint_type=JOINT_TYPE_MAP[_joint_type(joint)],
+        axis=_joint_axis(joint).tolist(),
         limits=joint_limits(joint),
     )
 

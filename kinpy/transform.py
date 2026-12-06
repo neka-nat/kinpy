@@ -59,4 +59,4 @@ class Transform:
 
     @property
     def rot_euler(self) -> np.ndarray:
-        return tf.euler_from_quaternion(self.rot)
+        return np.array(tf.euler_from_quaternion(self.rot))

@@ -212,7 +212,7 @@ xmlr.reflect(
     params=[
         name_attribute,
         xmlr.Attribute("type", str, False),
-        xmlr.Element("axis", Axis),
+        xmlr.Element("axis", Axis, False),
         xmlr.Element("parent", str),
         xmlr.Element("child", str),
         pose_element,

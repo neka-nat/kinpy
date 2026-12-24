@@ -66,7 +66,7 @@ def _build_chain_recurse(root_frame, lmap, joints) -> List:
                 j.name,
                 offset=t_p.inverse() * t_c,
                 joint_type=JOINT_TYPE_MAP[j.type],
-                axis=j.axis.xyz,
+                axis=j.axis.xyz if j.axis is not None else None,
                 limits=_convert_limits(j),
             )
             child_frame.link = frame.Link(
